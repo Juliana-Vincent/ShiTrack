@@ -16,7 +16,7 @@ export default function SearchResults({ g, query, currentSectionId, onGoTo }:
   const q = normalize(query);
   const results = g.sections.flatMap((section) =>
     g.itemsIn(section.id)
-      .filter((item) => normalize(item.title).includes(q))
+      .filter((item) => normalize(`${item.title} ${item.note ?? ""}`).includes(q)) // title or note
       .map((item) => ({ item, section })));
 
   const here = results.filter((r) => r.section.id === currentSectionId);

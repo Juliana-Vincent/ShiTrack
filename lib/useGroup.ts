@@ -6,7 +6,7 @@ import { DATA_CHANGED, useUndo } from "@/components/Undo";
 import { isDuplicate } from "@/lib/duplicates";
 import { sortItems } from "@/lib/sortItems";
 import { COLORS } from "@/helpers/colors";
-import type { Group, Item, Section } from "@/lib/types";
+import { NOTE_MAX, type Group, type Item, type Section } from "@/lib/types";
 
 type LoadResult =
   | { kind: "ready"; group: Group; sections: Section[]; items: Item[] }
@@ -51,6 +51,7 @@ export function useGroup(groupId: string) {
   const [status, setStatus] = useState<"loading" | "ready" | "missing">("loading");
   const [moving, setMoving] = useState<Item | null>(null);
   const [dupe, setDupe] = useState<{ original: Item; added: Item } | null>(null);
+  const [editing, setEditing] = useState<Item | null>(null); // item open in the Edit dialog
 
   // fetching and putting into state are separate: React's rules want setState
   // only in callbacks (.then), not directly in an effect
@@ -191,16 +192,19 @@ export function useGroup(groupId: string) {
     load();
   }
 
-  async function renameItem(item: Item) {
-    const title = (await ask.prompt("Rename", item.title))?.trim();
-    if (!title || title === item.title) return;
-    const clash = items.find((i) => i.id !== item.id && isDuplicate(i.title, title));
-    if (clash && !(await ask.confirm(`There's already “${clash.title}”. Rename anyway?`))) return;
+  /** Saves the Edit dialog (title + note). The dialog itself warns about duplicate titles. */
+  async function saveItem(item: Item, rawTitle: string, rawNote: string) {
+    const title = rawTitle.trim();
+    const note = rawNote.trim().slice(0, NOTE_MAX) || null; // empty note → null
+    if (!title) return;
+    setEditing(null);
+    if (title === item.title && note === item.note) return; // nothing changed
 
-    const { error } = await supabase.from("items").update({ title }).eq("id", item.id);
+    const { error } = await supabase.from("items").update({ title, note }).eq("id", item.id);
     if (error) return alert(error.message);
-    offerUndo(`Renamed to “${title}”`, async () => {
-      const { error } = await supabase.from("items").update({ title: item.title }).eq("id", item.id);
+    offerUndo(`Edited “${title}”`, async () => {
+      const { error } = await supabase
+        .from("items").update({ title: item.title, note: item.note }).eq("id", item.id);
       if (error) alert(error.message);
     });
     load();
@@ -240,11 +244,11 @@ export function useGroup(groupId: string) {
   }
 
   return {
-    status, group, sections, items, moving, dupe,
+    status, group, sections, items, moving, dupe, editing,
     itemsIn, sectionOf,
     addSection, updateSection, renameSection, removeSection, reorderSections,
-    addItem, renameItem, deleteItem, moveItem, onTick,
-    setMoving, setDupe,
+    addItem, saveItem, deleteItem, moveItem, onTick,
+    setMoving, setDupe, setEditing,
   };
 }
 

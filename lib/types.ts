@@ -18,4 +18,8 @@ export type Item = {
   position: number;
   created_at: string;
   duplicate_of: string | null; // id of the item this one duplicates
+  note: string | null;
 };
+
+/** Max note length (the database checks the same limit). */
+export const NOTE_MAX = 50;

@@ -1,10 +1,13 @@
 "use client";
+import { useState } from "react";
 import Modal from "@/components/Modal";
+import { isDuplicate } from "@/lib/duplicates";
+import { NOTE_MAX, type Item } from "@/lib/types";
 import type { GroupData } from "@/lib/useGroup";
 
-/** The "move to…" and "duplicate found" dialogs, shared by both pages. */
+/** The "move to…", "duplicate found" and "edit" dialogs, shared by both pages. */
 export default function GroupDialogs({ g }: { g: GroupData }) {
-  const { moving, dupe } = g;
+  const { moving, dupe, editing } = g;
 
   return (
     <>
@@ -42,6 +45,46 @@ export default function GroupDialogs({ g }: { g: GroupData }) {
           </div>
         </Modal>
       )}
+
+      {/* key = item id → the form starts fresh for each item */}
+      {editing && <EditItemDialog key={editing.id} g={g} item={editing} />}
     </>
+  );
+}
+
+function EditItemDialog({ g, item }: { g: GroupData; item: Item }) {
+  const [title, setTitle] = useState(item.title);
+  const [note, setNote] = useState(item.note ?? "");
+
+  // live warning instead of a second popup on Save
+  const clash = title.trim() !== "" && title.trim() !== item.title
+    ? g.items.find((i) => i.id !== item.id && isDuplicate(i.title, title))
+    : undefined;
+
+  return (
+    <Modal onClose={() => g.setEditing(null)}>
+      <form onSubmit={(e) => { e.preventDefault(); g.saveItem(item, title, note); }}>
+        <p className="mb-4 font-bold">Edit</p>
+
+        <label htmlFor="edit-title" className="mb-1 block text-sm text-muted">Title</label>
+        <input id="edit-title" autoFocus required value={title}
+          onChange={(e) => setTitle(e.target.value)} className="field" />
+        {clash && (
+          <p className="mt-1 text-sm">⚠️ There’s already “{clash.title}” in {g.sectionOf(clash)?.name}.</p>
+        )}
+
+        <div className="mt-4 mb-1 flex justify-between text-sm text-muted">
+          <label htmlFor="edit-note">Note</label>
+          <span aria-live="polite">{note.length}/{NOTE_MAX}</span>
+        </div>
+        <input id="edit-note" value={note} maxLength={NOTE_MAX} placeholder="e.g. watch with subtitles"
+          onChange={(e) => setNote(e.target.value)} className="field" />
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={() => g.setEditing(null)} className="btn">Cancel</button>
+          <button className="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
