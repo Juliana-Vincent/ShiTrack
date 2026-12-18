@@ -1,15 +1,16 @@
 "use client";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useGroup } from "@/lib/useGroup";
-import { SORT_LABELS } from "@/lib/sortItems";
 import { COLORS } from "@/helpers/colors";
 import ItemRow from "@/components/ItemRow";
 import SearchResults from "@/components/SearchResults";
 import GroupDialogs from "@/components/GroupDialogs";
 import NotFound from "@/components/NotFound";
-import type { SortMode } from "@/lib/types";
+import { flashItem } from "@/lib/flash";
+import type { Item, SortMode } from "@/lib/types";
+import SortMenu from "@/components/SortMenu";
 
 /** /g/<groupId>/s/<sectionId> — one section's items */
 export default function SectionPage() {
@@ -20,11 +21,30 @@ export default function SectionPage() {
   const [draft, setDraft] = useState("");
   const [showColors, setShowColors] = useState(false);
 
+  // arrived from a search with ?item=<id> → once the list is on screen, jump to that item
+  const ready = g.status === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    const id = new URLSearchParams(window.location.search).get("item");
+    if (!id) return;
+    requestAnimationFrame(() => flashItem(id));
+    window.history.replaceState(null, "", window.location.pathname); // a reload won't jump again
+  }, [ready]);
+
   if (g.status === "loading") return null;
   const section = g.sections.find((s) => s.id === sectionId);
   if (g.status === "missing" || !section) return <NotFound />;
 
   const list = g.itemsIn(section.id);
+
+  function goTo(item: Item) {
+    if (item.section_id === section?.id) {
+      setQuery("");                              // close the search, show the full list…
+      setTimeout(() => flashItem(item.id), 0);   // …then jump once it's rendered
+    } else {
+      router.push(`/g/${groupId}/s/${item.section_id}?item=${item.id}`);
+    }
+  }
 
   async function deleteSection() {
     // replace (not push) so Back doesn't lead to the deleted section
@@ -60,18 +80,12 @@ export default function SectionPage() {
           <div className="flex gap-2">
             <input type="search" placeholder="Search in all sections…" value={query}
               onChange={(e) => setQuery(e.target.value)} className="field" />
-            <select value={section.sort} aria-label="Sort"
-              onChange={(e) => g.updateSection(section, { sort: e.target.value as SortMode })}
-              className="field w-auto">
-              {Object.entries(SORT_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
+            <SortMenu value={section.sort} onChange={(sort) => g.updateSection(section, { sort })} />
           </div>
         </header>
 
         {query.trim() ? (
-          <SearchResults g={g} query={query} currentSectionId={section.id} />
+          <SearchResults g={g} query={query} currentSectionId={section.id} onGoTo={goTo} />
         ) : (
           <>
             <form onSubmit={(e) => { e.preventDefault(); g.addItem(section.id, draft); setDraft(""); }}

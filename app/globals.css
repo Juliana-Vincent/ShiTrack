@@ -60,3 +60,9 @@
   .icon-btn    { @apply grid h-11 w-11 shrink-0 place-items-center rounded-xl opacity-60 hover:opacity-100; }
   .field       { @apply min-h-11 w-full rounded-xl border px-3; }
 }
+/* jump-to-item highlight */
+@keyframes flash {
+  0%, 40% { background-color: var(--accent); }
+  100% { background-color: transparent; }
+}
+.flash { animation: flash 2s ease-out; }

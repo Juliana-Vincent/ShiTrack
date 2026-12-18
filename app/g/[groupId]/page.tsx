@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useGroup } from "@/lib/useGroup";
 import SectionGrid from "@/components/SectionGrid";
@@ -11,6 +11,7 @@ import NotFound from "@/components/NotFound";
 /** /g/<groupId> — grid of section cards + search across the whole group */
 export default function GroupPage() {
   const { groupId } = useParams<{ groupId: string }>();
+  const router = useRouter();
   const g = useGroup(groupId);
   const [query, setQuery] = useState("");
   const [newSection, setNewSection] = useState("");
@@ -30,7 +31,8 @@ export default function GroupPage() {
       </header>
 
       {query.trim() ? (
-        <SearchResults g={g} query={query} />
+        <SearchResults g={g} query={query}
+          onGoTo={(item) => router.push(`/g/${groupId}/s/${item.section_id}?item=${item.id}`)} />
       ) : (
         <>
           <SectionGrid g={g} />

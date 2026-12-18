@@ -2,14 +2,16 @@
 import ItemRow from "@/components/ItemRow";
 import { normalize } from "@/lib/duplicates";
 import type { GroupData } from "@/lib/useGroup";
+import type { Item } from "@/lib/types";
 
 /**
  * Searches every section of the group.
  * On a section page (currentSectionId set): matches from this section first,
  * then the rest under "In other sections", each with a badge.
+ * Tapping a result's title calls onGoTo (jump to the item).
  */
-export default function SearchResults({ g, query, currentSectionId }:
-  { g: GroupData; query: string; currentSectionId?: string }) {
+export default function SearchResults({ g, query, currentSectionId, onGoTo }:
+  { g: GroupData; query: string; currentSectionId?: string; onGoTo: (item: Item) => void }) {
 
   const q = normalize(query);
   const results = g.sections.flatMap((section) =>
@@ -26,7 +28,7 @@ export default function SearchResults({ g, query, currentSectionId }:
     <div>
       {here.length > 0 && (
         <ul className="flex flex-col">
-          {here.map(({ item }) => <ItemRow key={item.id} g={g} item={item} />)}
+          {here.map(({ item }) => <ItemRow key={item.id} g={g} item={item} onGo={() => onGoTo(item)} />)}
         </ul>
       )}
       {elsewhere.length > 0 && (
@@ -36,7 +38,7 @@ export default function SearchResults({ g, query, currentSectionId }:
           )}
           <ul className="flex flex-col">
             {elsewhere.map(({ item, section }) =>
-              <ItemRow key={item.id} g={g} item={item} badge={section} />)}
+              <ItemRow key={item.id} g={g} item={item} badge={section} onGo={() => onGoTo(item)} />)}
           </ul>
         </>
       )}
