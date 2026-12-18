@@ -35,7 +35,7 @@ export default function SortMenu({ value, onChange }: { value: SortMode; onChang
                     className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left ${
                       selected
                         ? "bg-accent font-bold text-on-accent"
-                        : "hover:bg-[color-mix(in_srgb,var(--accent)_35%,transparent)]"
+                        : "hover:bg-[color-mix(in_srgb,var(--accent)_25%,transparent)]"
                     }`}>
                     <span className="w-4" aria-hidden>{selected ? "✓" : ""}</span>
                     {SORT_LABELS[mode]}

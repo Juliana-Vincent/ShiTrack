@@ -5,12 +5,14 @@ import { useEffect, useState } from "react";
 import { useGroup } from "@/lib/useGroup";
 import { COLORS } from "@/helpers/colors";
 import ItemRow from "@/components/ItemRow";
+import SortMenu from "@/components/SortMenu";
+import HashtagInput from "@/components/HashtagInput";
+import TagBar from "@/components/TagBar";
 import SearchResults from "@/components/SearchResults";
 import GroupDialogs from "@/components/GroupDialogs";
 import NotFound from "@/components/NotFound";
 import { flashItem } from "@/lib/flash";
-import type { Item, SortMode } from "@/lib/types";
-import SortMenu from "@/components/SortMenu";
+import type { Item } from "@/lib/types";
 
 /** /g/<groupId>/s/<sectionId> — one section's items */
 export default function SectionPage() {
@@ -78,19 +80,24 @@ export default function SectionPage() {
           )}
 
           <div className="flex gap-2">
-            <input type="search" placeholder="Search in all sections…" value={query}
-              onChange={(e) => setQuery(e.target.value)} className="field" />
+            <HashtagInput type="search" placeholder="Search… (# for tags)" value={query}
+              onChange={setQuery} tags={g.tags} autoCapitalize="none" className="field" />
             <SortMenu value={section.sort} onChange={(sort) => g.updateSection(section, { sort })} />
           </div>
+          <TagBar g={g} query={query} setQuery={setQuery} />
         </header>
 
         {query.trim() ? (
           <SearchResults g={g} query={query} currentSectionId={section.id} onGoTo={goTo} />
         ) : (
           <>
-            <form onSubmit={(e) => { e.preventDefault(); g.addItem(section.id, draft); setDraft(""); }}
-              className="mb-3 flex gap-2">
-              <input placeholder="Add…" value={draft} onChange={(e) => setDraft(e.target.value)} className="field" />
+            <form className="mb-3 flex gap-2"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (await g.addItem(section.id, draft)) setDraft(""); // keep the text if it wasn't added
+              }}>
+              <HashtagInput placeholder="Add… e.g. Drive 2011 #thriller" value={draft}
+                onChange={setDraft} tags={g.tags} className="field" />
               <button className="btn btn-primary" aria-label="Add item">+</button>
             </form>
 

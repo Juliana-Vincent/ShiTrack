@@ -19,7 +19,18 @@ export type Item = {
   created_at: string;
   duplicate_of: string | null; // id of the item this one duplicates
   note: string | null;
+  tag_ids: string[];            // not a column: filled from the item_tags table when loading
+};
+
+export type Tag = {
+  id: string;
+  group_id: string;
+  name: string;  // stored without "#", lowercase
+  color: string;
 };
 
 /** Max note length (the database checks the same limit). */
 export const NOTE_MAX = 50;
+
+/** Max tags per item. */
+export const TAG_MAX = 3;

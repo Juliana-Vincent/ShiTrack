@@ -7,6 +7,8 @@ import SectionGrid from "@/components/SectionGrid";
 import SearchResults from "@/components/SearchResults";
 import GroupDialogs from "@/components/GroupDialogs";
 import NotFound from "@/components/NotFound";
+import HashtagInput from "@/components/HashtagInput";
+import TagBar from "@/components/TagBar";
 
 /** /g/<groupId> — grid of section cards + search across the whole group */
 export default function GroupPage() {
@@ -26,8 +28,9 @@ export default function GroupPage() {
           <Link href="/" className="icon-btn" aria-label="Back to groups">←</Link>
           <h1 className="flex-1 truncate text-2xl font-bold">{g.group?.name}</h1>
         </div>
-        <input type="search" placeholder="Search in all sections…" value={query}
-          onChange={(e) => setQuery(e.target.value)} className="field" />
+        <HashtagInput type="search" placeholder="Search… (# for tags)" value={query}
+          onChange={setQuery} tags={g.tags} autoCapitalize="none" className="field" />
+        <TagBar g={g} query={query} setQuery={setQuery} />
       </header>
 
       {query.trim() ? (

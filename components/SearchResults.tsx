@@ -1,6 +1,6 @@
 "use client";
 import ItemRow from "@/components/ItemRow";
-import { normalize } from "@/lib/duplicates";
+import { itemMatches } from "@/lib/tags";
 import type { GroupData } from "@/lib/useGroup";
 import type { Item } from "@/lib/types";
 
@@ -13,10 +13,9 @@ import type { Item } from "@/lib/types";
 export default function SearchResults({ g, query, currentSectionId, onGoTo }:
   { g: GroupData; query: string; currentSectionId?: string; onGoTo: (item: Item) => void }) {
 
-  const q = normalize(query);
   const results = g.sections.flatMap((section) =>
     g.itemsIn(section.id)
-      .filter((item) => normalize(`${item.title} ${item.note ?? ""}`).includes(q)) // title or note
+      .filter((item) => itemMatches(item, query, g.tagsById)) // #tags + title/note words
       .map((item) => ({ item, section })));
 
   const here = results.filter((r) => r.section.id === currentSectionId);

@@ -1,19 +1,20 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useDialogs } from "@/components/Dialogs";
 import { DATA_CHANGED, useUndo } from "@/components/Undo";
 import { isDuplicate } from "@/lib/duplicates";
 import { sortItems } from "@/lib/sortItems";
+import { cleanTag, splitTags } from "@/lib/tags";
 import { COLORS } from "@/helpers/colors";
-import { NOTE_MAX, type Group, type Item, type Section } from "@/lib/types";
+import { NOTE_MAX, TAG_MAX, type Group, type Item, type Section, type Tag } from "@/lib/types";
 
 type LoadResult =
-  | { kind: "ready"; group: Group; sections: Section[]; items: Item[] }
+  | { kind: "ready"; group: Group; sections: Section[]; items: Item[]; tags: Tag[] }
   | { kind: "missing" }
   | { kind: "error"; message: string };
 
-/** Reads a group with its sections and items from the database. */
+/** Reads a group with its sections, items (+ their tag ids) and tags. */
 async function fetchGroup(groupId: string): Promise<LoadResult> {
   const { data: group, error } = await supabase.from("groups").select("*").eq("id", groupId).maybeSingle();
   if (error || !group) return { kind: "missing" }; // wrong id in the URL, or the group was deleted
@@ -22,14 +23,33 @@ async function fetchGroup(groupId: string): Promise<LoadResult> {
     .from("sections").select("*").eq("group_id", groupId).order("position");
   if (e1) return { kind: "error", message: e1.message };
 
+  const { data: tags, error: e2 } = await supabase
+    .from("tags").select("*").eq("group_id", groupId).order("name");
+  if (e2) return { kind: "error", message: e2.message };
+
   let items: Item[] = [];
   if (sections.length > 0) {
-    const { data, error: e2 } = await supabase
-      .from("items").select("*").in("section_id", sections.map((s) => s.id));
-    if (e2) return { kind: "error", message: e2.message };
-    items = data;
+    // "item_tags(tag_id)" = also give me the rows of item_tags that point to each item
+    const { data, error: e3 } = await supabase
+      .from("items").select("*, item_tags(tag_id)").in("section_id", sections.map((s) => s.id));
+    if (e3) return { kind: "error", message: e3.message };
+    items = data.map(({ item_tags, ...row }) => ({
+      ...row,
+      tag_ids: (item_tags as { tag_id: string }[]).map((t) => t.tag_id),
+    }));
   }
-  return { kind: "ready", group, sections, items };
+  return { kind: "ready", group, sections, items, tags };
+}
+
+/** An item as a database row (without our extra tag_ids field). */
+function toRow(item: Item) {
+  const { tag_ids: _tagIds, ...row } = item; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return row;
+}
+
+/** The item_tags rows for some items (used to restore tags on undo). */
+function tagLinks(items: Item[]) {
+  return items.flatMap((i) => i.tag_ids.map((tag_id) => ({ item_id: i.id, tag_id })));
 }
 
 type SectionPatch = Partial<Pick<Section, "name" | "color" | "sort" | "position">>;
@@ -48,10 +68,12 @@ export function useGroup(groupId: string) {
   const [group, setGroup] = useState<Group | null>(null);
   const [sections, setSections] = useState<Section[]>([]);
   const [items, setItems] = useState<Item[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "missing">("loading");
   const [moving, setMoving] = useState<Item | null>(null);
   const [dupe, setDupe] = useState<{ original: Item; added: Item } | null>(null);
-  const [editing, setEditing] = useState<Item | null>(null); // item open in the Edit dialog
+  const [editing, setEditing] = useState<Item | null>(null);   // item open in the Edit dialog
+  const [managingTags, setManagingTags] = useState(false);      // ⚙ Tags dialog open
 
   // fetching and putting into state are separate: React's rules want setState
   // only in callbacks (.then), not directly in an effect
@@ -62,6 +84,7 @@ export function useGroup(groupId: string) {
       setGroup(r.group);
       setSections(r.sections);
       setItems(r.items);
+      setTags(r.tags);
       setStatus("ready");
     }), [groupId]);
 
@@ -71,6 +94,8 @@ export function useGroup(groupId: string) {
     window.addEventListener(DATA_CHANGED, load);
     return () => window.removeEventListener(DATA_CHANGED, load);
   }, [load]);
+
+  const tagsById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
 
   // ---------- reading ----------
 
@@ -82,6 +107,14 @@ export function useGroup(groupId: string) {
 
   function sectionOf(item: Item) {
     return sections.find((s) => s.id === item.section_id);
+  }
+
+  /** The item's tags, A–Z. */
+  function tagsOf(item: Item) {
+    return item.tag_ids
+      .map((id) => tagsById.get(id))
+      .filter((t): t is Tag => t !== undefined)
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   // ---------- sections ----------
@@ -132,8 +165,10 @@ export function useGroup(groupId: string) {
       const { error } = await supabase.from("sections").insert(section);
       if (error) return alert(error.message);
       if (sectionItems.length > 0) {
-        const { error: e2 } = await supabase.from("items").insert(sectionItems);
-        if (e2) alert(e2.message);
+        const { error: e2 } = await supabase.from("items").insert(sectionItems.map(toRow));
+        if (e2) return alert(e2.message);
+        const links = tagLinks(sectionItems);
+        if (links.length > 0) await supabase.from("item_tags").insert(links);
       }
     });
     return true;
@@ -161,11 +196,87 @@ export function useGroup(groupId: string) {
     updateSection(moved, { position });
   }
 
+  // ---------- tags ----------
+
+  /** Returns tag ids for these names, creating the missing tags (next palette colour). */
+  async function ensureTags(names: string[]): Promise<string[] | null> {
+    const byName = new Map(tags.map((t) => [t.name, t.id]));
+    const missing = names.filter((n) => !byName.has(n));
+    if (missing.length > 0) {
+      const { data, error } = await supabase
+        .from("tags")
+        .insert(missing.map((name, i) => ({
+          name, group_id: groupId, color: COLORS[(tags.length + i) % COLORS.length],
+        })))
+        .select("*");
+      if (error) {
+        alert(error.message);
+        return null;
+      }
+      data.forEach((t) => byName.set(t.name, t.id));
+    }
+    return names.map((n) => byName.get(n)!);
+  }
+
+  /** Replaces an item's tags with exactly these. */
+  async function setItemTags(itemId: string, tagIds: string[]) {
+    const { error } = await supabase.from("item_tags").delete().eq("item_id", itemId);
+    if (error) return alert(error.message);
+    if (tagIds.length > 0) {
+      const { error: e2 } = await supabase
+        .from("item_tags").insert(tagIds.map((tag_id) => ({ item_id: itemId, tag_id })));
+      if (e2) alert(e2.message);
+    }
+  }
+
+  /** Colour or name change; applies to every item with this tag (they only store the tag's id). */
+  async function updateTag(tag: Tag, patch: Partial<Pick<Tag, "name" | "color">>) {
+    if (patch.name !== undefined) {
+      const name = cleanTag(patch.name);
+      if (!name || name === tag.name) return "";
+      if (tags.some((t) => t.id !== tag.id && t.name === name)) return `#${name} already exists`;
+      patch = { ...patch, name };
+    }
+    setTags((prev) => prev.map((t) => (t.id === tag.id ? { ...t, ...patch } : t)));
+    const { error } = await supabase.from("tags").update(patch).eq("id", tag.id);
+    if (error) {
+      load();
+      return error.message;
+    }
+    return "";
+  }
+
+  async function deleteTag(tag: Tag) {
+    const tagged = items.filter((i) => i.tag_ids.includes(tag.id));
+    const { error } = await supabase.from("tags").delete().eq("id", tag.id);
+    if (error) return alert(error.message);
+    offerUndo(`Deleted #${tag.name}`, async () => {
+      const { error } = await supabase.from("tags").insert(tag);
+      if (error) return alert(error.message);
+      if (tagged.length > 0) {
+        await supabase.from("item_tags").insert(tagged.map((i) => ({ item_id: i.id, tag_id: tag.id })));
+      }
+    });
+    load();
+  }
+
+  /** Asks before cutting tags down to the limit. Returns the tags to use, or null = cancel. */
+  async function limitTags(names: string[]) {
+    if (names.length <= TAG_MAX) return names;
+    const kept = names.slice(0, TAG_MAX);
+    const ok = await ask.confirm(
+      `An item can have max ${TAG_MAX} tags. Continue with ${kept.map((t) => `#${t}`).join(" ")}?`);
+    return ok ? kept : null;
+  }
+
   // ---------- items ----------
 
-  async function addItem(sectionId: string, rawTitle: string) {
-    const title = rawTitle.trim();
-    if (!title) return;
+  /** "Drive 2011 #thriller" → item "Drive 2011" with tag #thriller. Returns true when added. */
+  async function addItem(sectionId: string, input: string) {
+    const { text: title, tags: tagNames } = splitTags(input);
+    if (!title) return false;
+    const useTags = await limitTags(tagNames);
+    if (!useTags) return false;
 
     // the first matching item, in the order you see things on screen
     const ordered = sections.flatMap((s) => itemsIn(s.id));
@@ -186,26 +297,46 @@ export function useGroup(groupId: string) {
       .insert({ title, section_id: targetSection, position, duplicate_of: original?.id ?? null })
       .select("*")
       .single();
-    if (error) return alert(error.message);
+    if (error) {
+      alert(error.message);
+      return false;
+    }
 
-    if (original) setDupe({ original, added: data });
+    if (useTags.length > 0) {
+      const tagIds = await ensureTags(useTags);
+      if (tagIds) await setItemTags(data.id, tagIds);
+    }
+
+    if (original) setDupe({ original, added: { ...data, tag_ids: [] } });
     load();
+    return true;
   }
 
-  /** Saves the Edit dialog (title + note). The dialog itself warns about duplicate titles. */
-  async function saveItem(item: Item, rawTitle: string, rawNote: string) {
+  /** Saves the Edit dialog. The dialog itself warns about duplicate titles. */
+  async function saveItem(item: Item, rawTitle: string, rawNote: string, rawTags: string) {
     const title = rawTitle.trim();
     const note = rawNote.trim().slice(0, NOTE_MAX) || null; // empty note → null
     if (!title) return;
+    const tagNames = await limitTags(splitTags(rawTags).tags);
+    if (!tagNames) return;
     setEditing(null);
-    if (title === item.title && note === item.note) return; // nothing changed
+
+    const oldNames = tagsOf(item).map((t) => t.name);
+    const tagsChanged = [...tagNames].sort().join() !== [...oldNames].sort().join();
+    if (title === item.title && note === item.note && !tagsChanged) return; // nothing changed
 
     const { error } = await supabase.from("items").update({ title, note }).eq("id", item.id);
     if (error) return alert(error.message);
+    if (tagsChanged) {
+      const tagIds = await ensureTags(tagNames);
+      if (tagIds) await setItemTags(item.id, tagIds);
+    }
+
     offerUndo(`Edited “${title}”`, async () => {
       const { error } = await supabase
         .from("items").update({ title: item.title, note: item.note }).eq("id", item.id);
-      if (error) alert(error.message);
+      if (error) return alert(error.message);
+      if (tagsChanged) await setItemTags(item.id, item.tag_ids);
     });
     load();
   }
@@ -215,8 +346,9 @@ export function useGroup(groupId: string) {
     if (error) return alert(error.message);
     setDupe(null);
     offerUndo(`Deleted “${item.title}”`, async () => {
-      const { error } = await supabase.from("items").insert(item);
-      if (error) alert(error.message);
+      const { error } = await supabase.from("items").insert(toRow(item)); // same id, same position
+      if (error) return alert(error.message);
+      if (item.tag_ids.length > 0) await supabase.from("item_tags").insert(tagLinks([item]));
     });
     load();
   }
@@ -244,11 +376,12 @@ export function useGroup(groupId: string) {
   }
 
   return {
-    status, group, sections, items, moving, dupe, editing,
-    itemsIn, sectionOf,
+    status, group, sections, items, tags, tagsById, moving, dupe, editing, managingTags,
+    itemsIn, sectionOf, tagsOf,
     addSection, updateSection, renameSection, removeSection, reorderSections,
+    updateTag, deleteTag,
     addItem, saveItem, deleteItem, moveItem, onTick,
-    setMoving, setDupe, setEditing,
+    setMoving, setDupe, setEditing, setManagingTags,
   };
 }
 
