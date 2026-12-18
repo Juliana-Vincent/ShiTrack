@@ -3,6 +3,8 @@ import localFont from "next/font/local";
 import ThemeToggle from "../components/ThemeToggle";
 import "./globals.css";
 import { DialogProvider } from "@/components/Dialogs";
+import { UndoProvider } from "@/components/Undo";
+import AuthGate from "@/components/AuthGate";
 
 const dyslexic = localFont({
   src: [
@@ -44,7 +46,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen bg-bg font-sans text-fg antialiased">
         <DialogProvider>
-          {children}
+          <UndoProvider>
+            <AuthGate>{children}</AuthGate>
+          </UndoProvider>
           <ThemeToggle />
         </DialogProvider>
       </body>
