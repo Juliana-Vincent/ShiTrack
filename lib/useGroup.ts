@@ -271,10 +271,15 @@ export function useGroup(groupId: string) {
 
   // ---------- items ----------
 
-  /** "Drive 2011 #thriller" → item "Drive 2011" with tag #thriller. Returns true when added. */
-  async function addItem(sectionId: string, input: string) {
-    const { text: title, tags: tagNames } = splitTags(input);
+  /**
+   * "Drive 2011 #thriller" → item "Drive 2011" with tag #thriller. Returns true when added.
+   * Optional note and extra tags come from the expanded Add form.
+   */
+  async function addItem(sectionId: string, input: string, rawNote = "", rawTags = "") {
+    const { text: title, tags: inlineTags } = splitTags(input);
     if (!title) return false;
+    const tagNames = [...new Set([...inlineTags, ...splitTags(rawTags).tags])]; // both fields, no doubles
+    const note = rawNote.trim().slice(0, NOTE_MAX) || null;
     const useTags = await limitTags(tagNames);
     if (!useTags) return false;
 
@@ -294,7 +299,7 @@ export function useGroup(groupId: string) {
 
     const { data, error } = await supabase
       .from("items")
-      .insert({ title, section_id: targetSection, position, duplicate_of: original?.id ?? null })
+      .insert({ title, note, section_id: targetSection, position, duplicate_of: original?.id ?? null })
       .select("*")
       .single();
     if (error) {

@@ -8,6 +8,7 @@ import ItemRow from "@/components/ItemRow";
 import SortMenu from "@/components/SortMenu";
 import HashtagInput from "@/components/HashtagInput";
 import TagBar from "@/components/TagBar";
+import AddItemForm from "@/components/AddItemForm";
 import SearchResults from "@/components/SearchResults";
 import GroupDialogs from "@/components/GroupDialogs";
 import NotFound from "@/components/NotFound";
@@ -20,7 +21,6 @@ export default function SectionPage() {
   const router = useRouter();
   const g = useGroup(groupId);
   const [query, setQuery] = useState("");
-  const [draft, setDraft] = useState("");
   const [showColors, setShowColors] = useState(false);
 
   // arrived from a search with ?item=<id> → once the list is on screen, jump to that item
@@ -91,15 +91,7 @@ export default function SectionPage() {
           <SearchResults g={g} query={query} currentSectionId={section.id} onGoTo={goTo} />
         ) : (
           <>
-            <form className="mb-3 flex gap-2"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (await g.addItem(section.id, draft)) setDraft(""); // keep the text if it wasn't added
-              }}>
-              <HashtagInput placeholder="Add… e.g. Drive 2011 #thriller" value={draft}
-                onChange={setDraft} tags={g.tags} className="field" />
-              <button className="btn btn-primary" aria-label="Add item">+</button>
-            </form>
+            <AddItemForm g={g} sectionId={section.id} />
 
             <p className="mb-1 px-2 text-sm text-muted">{list.length} {list.length === 1 ? "item" : "items"}</p>
             <ul className="flex flex-col">
