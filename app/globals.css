@@ -1,26 +1,62 @@
 @import "tailwindcss";
 
+/* lets you write dark:... in Tailwind, driven by data-theme instead of the system */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Light: beige + pastel */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f7ecdc;
+  --surface: #fbf7f0;
+  --fg: #3d342c;
+  --muted: #8c7f72;
+  --line: #e2d6c5;
+  --accent: #e4c1b3;     /* dusty peach */
+  --on-accent: #2f2620;
+  --tint: 45%;           /* how strongly a section shows its colour */
+  color-scheme: light;
 }
 
+/* Dark: black */
+[data-theme="dark"] {
+  --bg: #000000;
+  --surface: #121212;
+  --fg: #ece6dd;
+  --muted: #8f877d;
+  --line: #2a2a2a;
+  --accent: #d5c0e9;
+  --on-accent: #121212;
+  --tint: 14%;
+  color-scheme: dark;    /* native inputs and scrollbars go dark too */
+}
+
+/* turns the variables into Tailwind classes: bg-bg, bg-surface, text-fg, border-line, bg-accent… */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --font-sans: var(--font-dyslexic), system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@layer base {
+  *, ::before, ::after { border-color: var(--line); }
+  input { background: var(--surface); }
+  input[type="checkbox"] { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* the section colour comes in as --section; light theme mixes more of it in than dark */
+.section-card {
+  background: color-mix(in srgb, var(--section) var(--tint), var(--surface));
+  border-left-color: var(--section);
+}
+
+@layer components {
+  .btn         { @apply min-h-11 rounded-xl border px-4 font-bold; }
+  .btn-primary { @apply border-transparent bg-accent text-on-accent; }
+  .btn-danger  { @apply border-transparent bg-[#e8a39b] text-[#3a1f1c]; }
+  .icon-btn    { @apply grid h-11 w-11 shrink-0 place-items-center rounded-xl opacity-60 hover:opacity-100; }
+  .field       { @apply min-h-11 w-full rounded-xl border px-3; }
 }

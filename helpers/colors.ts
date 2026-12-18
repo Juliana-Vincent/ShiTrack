@@ -1,0 +1,1 @@
+export const COLORS = ["#f4b6c2", "#f7c9a8", "#f9e2a6", "#c7e3b5", "#a8dcd1", "#b5d3f0", "#cbbcf0", "#e0c3a8", "#d8d2c9", "#f2a7a0"];
